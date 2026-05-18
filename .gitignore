@@ -1,0 +1,15 @@
+# Gradle / Android build outputs
+.gradle/
+.kotlin/
+build/
+app/build/
+
+# Local IDE and machine-specific files
+.idea/
+local.properties
+
+# Android Studio generated files
+*.iml
+
+# Logs
+*.log

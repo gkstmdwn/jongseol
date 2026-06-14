@@ -67,6 +67,9 @@ fun AppNavHost(
                 factory = ReviewViewModel.factory(
                     riskImageId = riskImageId,
                     loadRiskImageUseCase = app.loadRiskImageUseCase,
+                    applyMaskUseCase = app.applyMaskUseCase,
+                    saveMaskedImageUseCase = app.saveMaskedImageUseCase,
+                    updateRiskStatusUseCase = app.updateRiskStatusUseCase,
                     json = app.json,
                 ),
             )

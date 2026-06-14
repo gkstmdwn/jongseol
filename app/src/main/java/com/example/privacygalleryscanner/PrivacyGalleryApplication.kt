@@ -13,10 +13,13 @@ import com.example.privacygalleryscanner.data.detector.PiiPatternScorer
 import com.example.privacygalleryscanner.data.media.MediaStoreMediaRepository
 import com.example.privacygalleryscanner.data.risk.RiskImageDatabase
 import com.example.privacygalleryscanner.data.risk.RoomRiskImageRepository
+import com.example.privacygalleryscanner.domain.ApplyMaskUseCase
 import com.example.privacygalleryscanner.domain.ClassifyPrivacyImageUseCase
 import com.example.privacygalleryscanner.domain.LoadRiskImageUseCase
 import com.example.privacygalleryscanner.domain.NotifyRiskImageUseCase
+import com.example.privacygalleryscanner.domain.SaveMaskedImageUseCase
 import com.example.privacygalleryscanner.domain.ScanNewImagesUseCase
+import com.example.privacygalleryscanner.domain.UpdateRiskStatusUseCase
 import com.example.privacygalleryscanner.notification.NotificationHelper
 import com.example.privacygalleryscanner.notification.RiskNotificationManager
 
@@ -66,6 +69,24 @@ class PrivacyGalleryApplication : Application() {
 
     val loadRiskImageUseCase: LoadRiskImageUseCase by lazy {
         LoadRiskImageUseCase(riskImageRepository)
+    }
+
+    val applyMaskUseCase: ApplyMaskUseCase by lazy {
+        ApplyMaskUseCase(
+            context = applicationContext,
+            dispatchers = dispatchers,
+        )
+    }
+
+    val saveMaskedImageUseCase: SaveMaskedImageUseCase by lazy {
+        SaveMaskedImageUseCase(mediaRepository)
+    }
+
+    val updateRiskStatusUseCase: UpdateRiskStatusUseCase by lazy {
+        UpdateRiskStatusUseCase(
+            riskImageRepository = riskImageRepository,
+            riskNotificationManager = riskNotificationManager,
+        )
     }
 
     val scanNewImagesUseCase: ScanNewImagesUseCase by lazy {

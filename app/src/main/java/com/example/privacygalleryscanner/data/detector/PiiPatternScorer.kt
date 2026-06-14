@@ -17,8 +17,24 @@ class PiiPatternScorer {
         pattern = """(OTP|인증\s?번호|확인\s?번호|보안\s?코드|verification\s?code|인증\s?코드)(?:\D{0,12}\d{4,8})?""",
         options = setOf(RegexOption.IGNORE_CASE),
     )
+    private val passportNumberRegex = Regex(
+        pattern = """(?:여권\s?번호|passport\s?(?:no\.?|number)?|passport\s?number)\D{0,20}([A-Z]{1,2}\d{7,8}|\d{8,9})""",
+        options = setOf(RegexOption.IGNORE_CASE),
+    )
+    private val passportMrzFirstLineRegex = Regex(
+        pattern = """(?m)\bP[<\s]?[A-Z]{3}[A-Z<\s]{10,}""",
+        options = setOf(RegexOption.IGNORE_CASE),
+    )
+    private val passportMrzSecondLineRegex = Regex(
+        pattern = """(?m)\b[A-Z0-9<]{8,10}[<\s]?[A-Z]{3}\d{6}[MF<]\d{6}""",
+        options = setOf(RegexOption.IGNORE_CASE),
+    )
+    private val businessRegistrationRegex = Regex(
+        pattern = """(?:사업자\s?등록\s?번호|사업자\s?번호|business\s?registration\s?(?:no\.?|number)?|biz\s?no\.?)\D{0,20}(\d{3}[-\s]?\d{2}[-\s]?\d{5})""",
+        options = setOf(RegexOption.IGNORE_CASE),
+    )
     private val documentKeywordRegex = Regex(
-        pattern = """(주민등록증|운전면허증|여권|학생증|계좌|통장|카드번호|주소|이름|성명|전화번호|연락처|생년월일|택배|송장|영수증|병원|처방)""",
+        pattern = """(주민등록증|운전면허증|여권|여권번호|학생증|계좌|통장|카드번호|주소|이름|성명|전화번호|연락처|생년월일|택배|송장|영수증|병원|처방|계약서|계약자|사업자등록번호)""",
     )
 
     fun score(text: String): PrivacyDetectionResult {
@@ -35,11 +51,23 @@ class PiiPatternScorer {
             addMatches(text, phoneRegex, PrivacyType.PHONE, 0.85f, ::maskPhone)
             addMatches(text, otpRegex, PrivacyType.OTP, 0.80f, ::maskOtp)
             addMatches(text, emailRegex, PrivacyType.EMAIL, 0.75f, ::maskEmail)
+            addMatches(text, passportNumberRegex, PrivacyType.PASSPORT_NUMBER, 0.90f, ::maskPassportNumber)
+            addMatches(text, passportMrzFirstLineRegex, PrivacyType.PASSPORT_DOCUMENT, 0.90f) { "여권 MRZ" }
+            addMatches(text, passportMrzSecondLineRegex, PrivacyType.PASSPORT_DOCUMENT, 0.90f) { "여권 MRZ" }
+            addMatches(
+                text = text,
+                regex = businessRegistrationRegex,
+                type = PrivacyType.BUSINESS_REGISTRATION_NUMBER,
+                weight = 0.90f,
+                mask = ::maskBusinessRegistrationNumber,
+            )
             addMatches(text, addressRegex, PrivacyType.ADDRESS, 0.65f) { "주소 관련 표현" }
             addMatches(text, accountRegex, PrivacyType.ACCOUNT_NUMBER, 0.55f) { value ->
                 val digits = value.onlyDigits()
                 if (digits.length in 10..16) maskNumeric(value) else null
             }
+            addPassportDocumentReason(text)
+            addContractDocumentReason(text)
             addMatches(text, documentKeywordRegex, PrivacyType.DOCUMENT_KEYWORD, 0.45f) { it }
         }.distinctBy { "${it.type}:${it.matched}" }
 
@@ -96,6 +124,97 @@ class PiiPatternScorer {
         return value.replace(Regex("""\d"""), "*")
     }
 
+    private fun maskPassportNumber(value: String): String? {
+        val passportNumber = Regex(
+            pattern = """[A-Z]{1,2}\d{7,8}|\d{8,9}""",
+            options = setOf(RegexOption.IGNORE_CASE),
+        ).find(value)?.value ?: return null
+        return "여권번호 ${passportNumber.take(1)}${"*".repeat((passportNumber.length - 3).coerceAtLeast(4))}${passportNumber.takeLast(2)}"
+    }
+
+    private fun maskBusinessRegistrationNumber(value: String): String? {
+        val digits = value.onlyDigits()
+        if (digits.length != 10) return null
+        return "사업자등록번호 ${digits.take(3)}-**-*****"
+    }
+
+    private fun MutableList<PrivacyReason>.addPassportDocumentReason(text: String) {
+        val coreSignals = countMatchedSignals(
+            text,
+            listOf(
+                Signal("여권", Regex("""여권""")),
+                Signal("passport", Regex("""passport""", RegexOption.IGNORE_CASE)),
+            ),
+        )
+        if (coreSignals == 0) return
+
+        val supportingSignals = countMatchedSignals(
+            text,
+            listOf(
+                Signal("여권번호", Regex("""여권\s?번호|passport\s?(?:no\.?|number)?""", RegexOption.IGNORE_CASE)),
+                Signal("대한민국", Regex("""대한민국|republic\s+of\s+korea|korea""", RegexOption.IGNORE_CASE)),
+                Signal("성명", Regex("""성명|surname|given\s?names?""", RegexOption.IGNORE_CASE)),
+                Signal("국적", Regex("""국적|nationality""", RegexOption.IGNORE_CASE)),
+                Signal("생년월일", Regex("""생년월일|date\s?of\s?birth""", RegexOption.IGNORE_CASE)),
+                Signal("성별", Regex("""성별|sex""", RegexOption.IGNORE_CASE)),
+                Signal("발급일", Regex("""발급일|date\s?of\s?issue""", RegexOption.IGNORE_CASE)),
+                Signal("만료일", Regex("""만료일|date\s?of\s?expiry|expiry\s?date""", RegexOption.IGNORE_CASE)),
+            ),
+        )
+
+        if (supportingSignals >= 2) {
+            add(
+                PrivacyReason(
+                    type = PrivacyType.PASSPORT_DOCUMENT,
+                    matched = "여권 문서 키워드 ${supportingSignals + coreSignals}개",
+                    weight = 0.72f,
+                ),
+            )
+        }
+    }
+
+    private fun MutableList<PrivacyReason>.addContractDocumentReason(text: String) {
+        val contractSignals = countMatchedSignals(
+            text,
+            listOf(
+                Signal("계약서", Regex("""계약서|contract|agreement""", RegexOption.IGNORE_CASE)),
+                Signal("계약", Regex("""계약|임대차|매매계약|근로계약|용역계약|비밀유지|NDA""", RegexOption.IGNORE_CASE)),
+            ),
+        )
+        if (contractSignals == 0) return
+
+        val partySignals = countMatchedSignals(
+            text,
+            listOf(
+                Signal("계약자", Regex("""계약자|임대인|임차인|매도인|매수인|고용주|근로자|대표자|당사자""")),
+                Signal("갑을", Regex("""\b갑\b|\b을\b|갑\s?:|을\s?:""")),
+            ),
+        )
+        val fieldSignals = countMatchedSignals(
+            text,
+            listOf(
+                Signal("성명", Regex("""성명|이름|name""", RegexOption.IGNORE_CASE)),
+                Signal("주소", Regex("""주소|address""", RegexOption.IGNORE_CASE)),
+                Signal("연락처", Regex("""연락처|전화번호|phone|tel""", RegexOption.IGNORE_CASE)),
+                Signal("주민등록번호", Regex("""주민\s?등록\s?번호""")),
+                Signal("사업자등록번호", Regex("""사업자\s?등록\s?번호|business\s?registration""", RegexOption.IGNORE_CASE)),
+                Signal("계좌", Regex("""계좌|은행|account""", RegexOption.IGNORE_CASE)),
+                Signal("서명", Regex("""서명|날인|인감|signature|seal""", RegexOption.IGNORE_CASE)),
+                Signal("기간금액", Regex("""계약\s?기간|보증금|월세|대금|금액|amount""", RegexOption.IGNORE_CASE)),
+            ),
+        )
+
+        if (partySignals + fieldSignals >= 3 || contractSignals >= 2 && fieldSignals >= 1) {
+            add(
+                PrivacyReason(
+                    type = PrivacyType.CONTRACT_DOCUMENT,
+                    matched = "계약서 문서 키워드 ${contractSignals + partySignals + fieldSignals}개",
+                    weight = 0.72f,
+                ),
+            )
+        }
+    }
+
     private fun maskNumeric(value: String): String {
         val digits = value.onlyDigits()
         return if (digits.length <= 4) {
@@ -122,4 +241,13 @@ class PiiPatternScorer {
         }
         return sum % 10 == 0
     }
+
+    private fun countMatchedSignals(text: String, signals: List<Signal>): Int {
+        return signals.count { signal -> signal.regex.containsMatchIn(text) }
+    }
+
+    private data class Signal(
+        val name: String,
+        val regex: Regex,
+    )
 }

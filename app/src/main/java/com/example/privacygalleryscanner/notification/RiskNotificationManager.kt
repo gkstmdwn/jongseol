@@ -49,6 +49,10 @@ class RiskNotificationManager(
         )
     }
 
+    fun cancelRiskImage(riskImageId: Long) {
+        NotificationManagerCompat.from(appContext).cancel(riskImageId.toNotificationId())
+    }
+
     private fun Long.toNotificationId(): Int {
         return (this and 0x7FFFFFFFL).toInt()
     }
